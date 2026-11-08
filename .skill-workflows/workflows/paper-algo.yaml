@@ -97,6 +97,34 @@ nodes:
       - name: method_description
         required: true
 
+  - id: candidate_search
+    type: agent
+    skills: [algorithm-research-loop, experimental-design]
+    task: |
+      Run a bounded, parallel development search before the full benchmark. Define
+      at least three mechanistically distinct candidate families when feasible,
+      with stable IDs, explicit parameter spaces, matched development budgets,
+      validation-only selection, expected failure modes and acceptance rules.
+      Execute candidates on common development units and preserve raw results,
+      failed configurations, resource costs and rejected candidates. Never use
+      outer test results for selection. Emit candidate_search.json,
+      candidate_ledger.json and search_decision.json. Report the Pareto set,
+      selected candidate or justified continuation, rollback if a prior candidate
+      regressed, and every unrun candidate with a reason. This is bounded method
+      development, not a claim of global optimality; the later benchmark must
+      independently compare the selected candidate with the strongest alternatives.
+    inputs:
+      method_description: "{{artifact:protocol:method_description}}"
+      experiment_protocol: "{{artifact:protocol:experiment_protocol.json}}"
+      literature_review: "{{artifact:related:literature_review}}"
+    outputs:
+      - name: candidate_search.json
+        required: true
+      - name: candidate_ledger.json
+        required: true
+      - name: search_decision.json
+        required: true
+
   - id: implement
     type: agent
     skills: [scikit-learn, algorithm-research-loop]
@@ -108,6 +136,10 @@ nodes:
       training/validation, with matched baseline search budgets. Do not use
       evaluation performance to pick a candidate.
       Implement the method and the full comparison matrix from the protocol.
+      Consume the upstream candidate search artifacts. Verify that selection
+      used only development evidence and that rejected, failed and unrun
+      candidates remain visible. The full benchmark must independently compare
+      the selected candidate with the strongest alternatives.
       Write runnable code plus a reproduction script; record every run's config,
       seed and environment. Emit `experiment_code.md` (module layout + entry
       point + how to reproduce) and `benchmark_results.json` with one record per
@@ -126,13 +158,15 @@ nodes:
         required: false
       method_description: "{{artifact:protocol:method_description}}"
       experiment_protocol: "{{artifact:protocol:experiment_protocol}}"
+      candidate_search: "{{artifact:candidate_search:candidate_search.json}}"
+      candidate_ledger: "{{artifact:candidate_search:candidate_ledger.json}}"
+      search_decision: "{{artifact:candidate_search:search_decision.json}}"
     outputs:
       - name: experiment_code
         required: true
       - name: benchmark_results.json
         required: true
       - name: experiment_suite.json
-        required: true
 
   - id: experiment_diagnosis
     type: agent
@@ -149,6 +183,9 @@ nodes:
       draft status. Do not claim global optimality or publication readiness.
     inputs:
       suite: "{{artifact:implement:experiment_suite.json}}"
+      candidate_search: "{{artifact:candidate_search:candidate_search.json}}"
+      candidate_ledger: "{{artifact:candidate_search:candidate_ledger.json}}"
+      search_decision: "{{artifact:candidate_search:search_decision.json}}"
       protocol: "{{artifact:protocol:experiment_protocol.json}}"
       method: "{{artifact:protocol:method_description}}"
       benchmark_results: "{{artifact:implement:benchmark_results.json}}"
@@ -216,6 +253,9 @@ nodes:
     inputs:
       experiment_protocol: "{{artifact:protocol:experiment_protocol.json}}"
       experiment_code: "{{artifact:implement:experiment_code}}"
+      candidate_search: "{{artifact:candidate_search:candidate_search.json}}"
+      candidate_ledger: "{{artifact:candidate_search:candidate_ledger.json}}"
+      search_decision: "{{artifact:candidate_search:search_decision.json}}"
       benchmark_results: "{{artifact:implement:benchmark_results.json}}"
     outputs:
       - name: evidence_manifest.json
@@ -274,6 +314,9 @@ nodes:
       Emit `analysis_report.md` and `analysis_report.json`.
     inputs:
       benchmark_results: "{{artifact:implement:benchmark_results.json}}"
+      candidate_search: "{{artifact:candidate_search:candidate_search.json}}"
+      candidate_ledger: "{{artifact:candidate_search:candidate_ledger.json}}"
+      search_decision: "{{artifact:candidate_search:search_decision.json}}"
       ablation_report: "{{artifact:ablation:ablation_report}}"
       evidence_manifest: "{{artifact:evidence_audit:evidence_manifest.json}}"
     outputs:
@@ -330,18 +373,25 @@ nodes:
 
   - id: draft
     type: agent
-    skills: [scientific-writing, paper-figure-contract]
+    skills: [scientific-writing, paper-figure-contract, manuscript-quality-contract]
     task: |
       On revisit consume gate_report; preserve the last reviewed manuscript and
       evidence IDs, recording changes rather than restarting without context.
-      Write the algorithm paper: abstract, introduction (problem + gap +
-      contributions), related work, method (with the pseudocode and diagram),
-      experimental setup, results (only claims the statistics support), ablation
-      study, limitations, threats to validity, and conclusion. Emit
-      `manuscript.md` with every number traceable to `benchmark_results.json` /
-      `analysis_report.json`. State the unit of analysis, uncertainty method,
-      data leakage checks and limitations; never treat correlated cross-validation
-      folds as independent patient observations.
+      Write a substantive algorithm paper, not a short results memo or outline:
+      abstract, introduction (problem + gap + explicit research question and
+      contributions), related work with a comparison to prior methods, formal
+      problem formulation, method (notation, equations, pseudocode, mechanism,
+      complexity and assumptions), data and preprocessing, leakage-controlled
+      experimental protocol, baselines and metrics, main results, ablations,
+      sensitivity/robustness, failure cases, discussion, threats to validity,
+      limitations, reproducibility appendix and conclusion. Make each section
+      explain why it follows from the previous one and cite the evidence IDs.
+      Use the manuscript-quality-contract as a hard content floor: do not pad
+      pages, but do not omit explanatory prose, experiment families, tables or
+      negative findings. Emit `manuscript.md` with every number traceable to
+      `benchmark_results.json` / `analysis_report.json`. State the unit of
+      analysis, uncertainty method, data leakage checks and limitations; never
+      treat correlated cross-validation folds as independent patient observations.
     inputs:
       literature_review: "{{artifact:related:literature_review}}"
       method_description: "{{artifact:protocol:method_description}}"
@@ -362,19 +412,48 @@ nodes:
       - name: manuscript
         required: true
 
+  - id: manuscript_quality
+    type: agent
+    skill: manuscript-quality-contract
+    task: |
+      Run `node scripts/audit-manuscript-quality.mjs` against the draft manuscript
+      and write `manuscript_quality_audit.json` plus `manuscript_quality_audit.md`.
+      Inspect section depth, the problem-gap-question-mechanism-protocol-evidence-
+      analysis-limitations-conclusion chain, experiment and figure/table coverage,
+      and numeric claim density. This is a hard substantive gate: a short,
+      disconnected or results-only manuscript fails even if its PDF compiles.
+      Do not repair by adding padding or inventing evidence. Preserve the audit
+      result and route substantive failures to revision through the review stage.
+    inputs:
+      manuscript: "{{artifact:draft:manuscript}}"
+      evidence_manifest: "{{artifact:evidence_audit:evidence_manifest.json}}"
+      benchmark_results: "{{artifact:implement:benchmark_results.json}}"
+      analysis_report: "{{artifact:stats:analysis_report.json}}"
+      figure_inventory: "{{artifact:figures:figure_inventory.json}}"
+    outputs:
+      - name: manuscript_quality_audit.json
+        required: true
+      - name: manuscript_quality_audit
+        required: true
+
   - id: review
     type: agent
-    skills: [peer-review, paper-figure-contract]
+    skills: [peer-review, paper-figure-contract, manuscript-quality-contract]
     task: |
       Review the manuscript as a top-venue reviewer would: novelty vs the
       literature, correctness of the complexity and statistical claims,
-      fairness of baselines, reproducibility, and clarity. Emit
+      fairness of baselines, reproducibility, argument continuity and clarity.
+      Treat a failed manuscript_quality_audit as a mandatory major revision;
+      inspect section depth, missing experiment families, disconnected claims,
+      and weak transitions rather than accepting a short results memo. Emit
       `review_report.md` with severity-tagged items and
       `manuscript_under_review.md` (the snapshot you reviewed). In
       `node_result.json` set `decision` to "accept" if the paper is
       publication-ready, otherwise "revise".
     inputs:
       manuscript: "{{artifact:draft:manuscript}}"
+      manuscript_quality_audit: "{{artifact:manuscript_quality:manuscript_quality_audit.json}}"
+      manuscript_quality_report: "{{artifact:manuscript_quality:manuscript_quality_audit}}"
       figure_inventory: "{{artifact:figures:figure_inventory.json}}"
       figure_provenance: "{{artifact:figures:figure_provenance.json}}"
       figure_gap_report: "{{artifact:figures:figure_gap_report.md}}"
@@ -394,9 +473,10 @@ nodes:
 
   - id: revise
     type: agent
-    skills: [scientific-writing, paper-figure-contract]
+    skills: [scientific-writing, paper-figure-contract, manuscript-quality-contract]
     task: |
-      Revise to resolve every review item, adding experiments or analyses where
+      Revise to resolve every review item and every failed manuscript-quality
+      audit item, adding experiments or analyses where
       the reviewer demands evidence rather than only rewriting prose. Emit
       `revised_manuscript.md` (full manuscript) and `revision_notes.md` mapping
       each review item to the concrete change, evidence IDs, and status (resolved,
@@ -405,6 +485,7 @@ nodes:
     inputs:
       prompt: "{{input:prompt}}"
       manuscript: "{{artifact:review:manuscript_under_review}}"
+      manuscript_quality_audit: "{{artifact:manuscript_quality:manuscript_quality_audit.json}}"
       review_report: "{{artifact:review:review_report}}"
       figure_inventory: "{{artifact:figures:figure_inventory.json}}"
       figure_provenance: "{{artifact:figures:figure_provenance.json}}"
@@ -462,6 +543,7 @@ nodes:
       draft labelling unless scientific and provenance issues are resolved.
     inputs:
       manuscript: "{{artifact:review:manuscript_under_review}}"
+      manuscript_quality_audit: "{{artifact:manuscript_quality:manuscript_quality_audit.json}}"
       bibliography: "{{artifact:citations:bibliography}}"
       citation_audit: "{{artifact:citations:citation_audit}}"
       figures: "{{artifact:figures:figures}}"
@@ -493,9 +575,14 @@ nodes:
 
   - id: release_gate
     type: agent
-    skills: [scientific-critical-thinking, paper-figure-contract]
+    skills: [scientific-critical-thinking, paper-figure-contract, manuscript-quality-contract]
     task: |
       Inspect the actual final_paper.pdf, final_paper.tex, page-count JSON,
+      and manuscript_quality_audit. A failed substantive audit is a hard
+      failure even when the PDF compiles or has many pages; route it to
+      `revise`, not format-only repair. Require a coherent argument chain,
+      section depth, complete experiment-family coverage, and explicit negative
+      findings. Never use page count as a proxy for paper quality.
       figures, bibliography, evidence manifest, citation audit, review report and
       manuscript. Run pdfinfo, pdftotext and a fresh native compile when possible.
       Verify that every numeric result and displayed figure has a provenance ID,
@@ -518,6 +605,7 @@ nodes:
       benchmark_results: "{{artifact:implement:benchmark_results.json}}"
       analysis_report: "{{artifact:stats:analysis_report.json}}"
       figure_audit: "{{artifact:format:figure_audit.json}}"
+      manuscript_quality_audit: "{{artifact:manuscript_quality:manuscript_quality_audit.json}}"
       figure_inventory: "{{artifact:figures:figure_inventory.json}}"
       figure_provenance: "{{artifact:figures:figure_provenance.json}}"
       figure_gap_report: "{{artifact:figures:figure_gap_report.md}}"
@@ -576,6 +664,9 @@ edges:
     to: protocol
     priority: 10
   - from: protocol
+    to: candidate_search
+    priority: 10
+  - from: candidate_search
     to: implement
     priority: 10
   - from: implement
@@ -627,6 +718,9 @@ edges:
     to: draft
     priority: 10
   - from: draft
+    to: manuscript_quality
+    priority: 10
+  - from: manuscript_quality
     to: review
     priority: 10
 

@@ -6,7 +6,7 @@ skills:
   - id: algorithm-research-loop
     version: 1
     path: skills/algorithm-research-loop
-    produces: [method-description, experiment-suite, experiment-state, experiment-decision, repair-plan, experiment-stop-report]
+    produces: [method-description, experiment-suite, experiment-state, experiment-decision, repair-plan, experiment-stop-report, candidate-search, candidate-ledger, search-decision]
 
   # ---------- shared research core ----------
   - id: hypothesis-generation
@@ -77,6 +77,12 @@ skills:
     source: local
     path: skills/paper-figure-contract
     produces: [figure-inventory, figure-provenance, figure-audit, figure-gap-report]
+
+  - id: manuscript-quality-contract
+    version: 1
+    source: local
+    path: skills/manuscript-quality-contract
+    produces: [manuscript-quality-audit]
 
   - id: stage-skill-memory
     version: 1

@@ -24,6 +24,38 @@ Already observed evaluation data cannot be relabelled unseen; use exploratory
 status or obtain genuinely untouched evaluation data. Never claim preregistration
 retroactively. Protocol amendments require a reason and a new version.
 
+## Search multiple candidates in parallel
+
+Algorithm experiments must include an explicit candidate-search phase before a
+single candidate is treated as the method. Generate at least three mechanically
+distinct candidate families when the problem and budget permit (for example:
+prior-based, residual/representation-based, optimization/objective-based, or
+architecture-based alternatives). If fewer are scientifically appropriate, record
+why in `candidate_search.json` rather than silently collapsing the search.
+
+Each candidate has a stable ID, mechanism, code hash, protocol version, parameter
+space, validation budget, expected failure mode, and acceptance rule. Run the
+candidates on the same development units, seeds and preprocessing contract. Search
+and tune only on training/development data; reserve outer validation/test evidence
+for the frozen final comparison. Preserve every candidate, including failures and
+regressions, with status `measured`, `not_run`, `rejected`, `selected`, or
+`needs_input`.
+
+Candidate selection is a multi-objective decision, not “best test score wins”.
+Report primary validation metric, uncertainty/stability, resource cost, failure
+rate, and constraint violations. Retain the Pareto/non-dominated set and explain
+why one candidate is selected or why the study continues. Every selected candidate
+must have at least one discriminating experiment against the strongest alternative.
+A candidate that wins only on an observed test set is invalid for selection and
+must route to `needs_input`. On regression, retain the previous best valid
+candidate and record rollback; do not overwrite its artifacts.
+
+Search is bounded by a per-round candidate budget, total fit/time/memory budget,
+maximum rounds, and stagnation patience. A round must produce new evidence or be
+marked stagnant. The search controller must emit `candidate_search.json`,
+`candidate_ledger.json`, and `search_decision.json`; the ledger is consumed by
+EDA, ablation, statistics, figures, drafting, review and release.
+
 ## Execute a claim-linked matrix
 
 Each row has ID, family, method/config/seed/split, code/protocol/data hashes,
