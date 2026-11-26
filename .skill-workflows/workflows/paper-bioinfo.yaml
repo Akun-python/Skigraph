@@ -307,8 +307,10 @@ nodes:
         required: true
       - name: figure_audit.json
         required: true
-
-
+      - name: reporting_checklist
+        required: false
+      - name: coverage_appendix
+        required: false
 
   - id: release_gate
     type: agent

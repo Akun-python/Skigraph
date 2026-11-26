@@ -52,15 +52,17 @@ async function runPi(message) {
   });
 }
 async function main(){
-  let stage=prompt ? cli("run",plan.workflow,JSON.stringify({prompt})) : cli("run",plan.workflow,JSON.stringify({prompt:plan.prompt}));
-  for(let i=0;i<maxStages;i++){
+  const frontier=[prompt ? cli("run",plan.workflow,JSON.stringify({prompt})) : cli("run",plan.workflow,JSON.stringify({prompt:plan.prompt}))];
+  for(let i=0;i<maxStages && frontier.length>0;i++){
+    const stage=frontier.shift();
     console.log(`== ${stage.nodeId} (${stage.skill?.id}${stage.skills?.length>1?` +${stage.skills.length-1}`:""})`);
     await runPi(piStagePrompt(stage,loadSkills(stage)));
     if (!fs.existsSync(stage.resultPath)) throw new Error(`Pi did not write node_result.json for ${stage.nodeId}; run ${stage.runId} remains active`);
     const res=cli("submit",stage.runId,stage.nodeId,stage.visitId);
-    if(res.status==="completed"){console.log(`DONE ${stage.runId}`);return;}
-    if(!res.next) throw new Error("Pi stage submitted without next context");
-    stage=res.next;
+    const next=res.nextStages?.length?res.nextStages:(res.next?[res.next]:[]);
+    if(res.status==="completed" && next.length===0 && frontier.length===0){console.log(`DONE ${stage.runId}`);return;}
+    if(next.length===0 && res.status!=="completed") throw new Error("Pi stage submitted without next context");
+    frontier.push(...next);
   }
   throw new Error("max stages exceeded");
 }

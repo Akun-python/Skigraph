@@ -18,6 +18,7 @@ export function loadSkill(filePath: string): LoadedSkill {
 }
 
 export function loadStageSkill(context: StageContext): LoadedSkill {
+  if (!context.skill) throw new Error(`Stage ${context.nodeId} is a ${context.nodeType} node and has no skill`);
   return loadSkill(context.skill.filePath);
 }
 

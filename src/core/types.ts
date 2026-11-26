@@ -29,6 +29,27 @@ export interface SkillGraphEdge {
   };
 }
 
+export type SkillGraphNodeType = "agent" | "cli";
+export type RouteMode = "first" | "all";
+export type JoinMode = "any" | "all";
+
+export interface NodeJoinPolicy {
+  /** any: first arrival wakes the node; all: every non-loop predecessor must arrive. */
+  mode: JoinMode;
+}
+
+export interface NodeRetryPolicy {
+  maxAttempts: number;
+  backoffMs: number;
+}
+
+export interface NodeRunSpec {
+  command: string[];
+  env?: Record<string, string>;
+  /** Run through the platform shell. Off by default so arguments stay literal. */
+  shell?: boolean;
+}
+
 export interface SkillGraphOutput {
   name: string;
   schema?: string;
@@ -37,16 +58,34 @@ export interface SkillGraphOutput {
 
 export interface SkillGraphNode {
   id: string;
-  type: "agent";
-  skill: string;
+  type: SkillGraphNodeType;
+  /** Required for agent nodes; absent for cli executors. */
+  skill?: string;
   skills?: string[];
   task: string;
   inputs?: Record<string, string>;
   optionalInputs?: string[];
+  /** Per-input runtime guards, evaluated before resolving {{artifact:...}}. */
+  inputConditions?: Record<string, string>;
   outputs: SkillGraphOutput[];
   resultSchema?: string;
   terminal?: boolean;
   maxVisits?: number;
+  /** first: pick one matching edge (default); all: fan out over every matching edge. */
+  route?: RouteMode;
+  join?: NodeJoinPolicy;
+  /** Per-visit wall-clock limit. The engine checks it lazily on context/submit. */
+  timeoutMs?: number;
+  retry?: NodeRetryPolicy;
+  /** Declarative executor for type=cli nodes. */
+  run?: NodeRunSpec;
+  /** Set when a node came from an expanded subgraph (schema/asset resolution). */
+  sourcePath?: string;
+  /**
+   * Optional harness/profile selector. This is routing metadata only: the
+   * harness registry owns models, tools, permissions and execution details.
+   */
+  harness?: string;
 }
 
 export interface SkillGraphBudget {
@@ -119,6 +158,15 @@ export interface CurrentVisit {
   attempt: number;
   activatedAt: string;
   input: JsonObject;
+  /** Absolute deadline for per-node timeout enforcement. */
+  deadlineAt?: string;
+}
+
+export interface JoinState {
+  /** Incoming source node ids that have delivered a transition. */
+  arrivals: string[];
+  /** True once the node has been woken for the current join epoch. */
+  activated: boolean;
 }
 
 export interface WorkflowRunState {
@@ -131,9 +179,15 @@ export interface WorkflowRunState {
   graphHash: string;
   status: RunStatus;
   input: JsonObject;
+  /** Parallel frontier: every visit currently waiting for an executor. */
+  active: CurrentVisit[];
+  /** Legacy mirror of active[0]; kept so existing hosts keep working. */
   current?: CurrentVisit;
   completedNodes: string[];
   nodeVisits: Record<string, number>;
+  /** Attempts per node, used by node retry policies across visits. */
+  attempts: Record<string, number>;
+  joins: Record<string, JoinState>;
   loopFrames: Record<string, LoopFrame>;
   artifacts: Record<string, ArtifactRecord>;
   results: Record<string, JsonObject>;
@@ -169,14 +223,38 @@ export interface StageContext {
   nodeId: string;
   visitId: string;
   attempt: number;
+  nodeType: SkillGraphNodeType;
+  /** Harness/profile requested by the workflow, if any. */
+  harness?: string;
   task: string;
-  skill: ResolvedSkillPin;
+  skill?: ResolvedSkillPin;
   skills?: ResolvedSkillPin[];
   inputs: JsonObject;
   requiredOutputs: SkillGraphOutput[];
   resultPath: string;
   outputDirectory: string;
   allowedEdges: Array<{ id: string; to: string; when?: string; priority: number }>;
+  /** Remaining per-node budget when the node declares timeout_ms. */
+  deadlineAt?: string;
+}
+
+export interface SubmitResult {
+  status: string;
+  result?: NodeResult;
+  /** First newly activated stage, kept for single-token hosts. */
+  next?: StageContext;
+  /** Every stage activated by this submit (parallel fan-out). */
+  nextStages: StageContext[];
+  /** Complete frontier after the transition (including untouched parallel stages). */
+  activeStages: StageContext[];
+  error?: { code: string; message: string };
+}
+
+export interface StageBatch {
+  runId: string;
+  workflowId: string;
+  status: RunStatus;
+  stages: StageContext[];
 }
 
 export interface GraphEvent {
@@ -206,6 +284,9 @@ export type GraphErrorCode =
   | "loop_limit"
   | "input_repeat"
   | "budget_exceeded"
+  | "node_timeout"
+  | "retry_exhausted"
+  | "join_deadlock"
   | "storage_error";
 
 export class SkillGraphError extends Error {

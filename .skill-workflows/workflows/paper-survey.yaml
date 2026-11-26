@@ -210,8 +210,10 @@ nodes:
         required: true
       - name: figure_audit.json
         required: true
-
-
+      - name: submission_checklist
+        required: false
+      - name: reporting_checklist
+        required: false
 
   - id: release_gate
     type: agent

@@ -37,6 +37,11 @@ async function main(): Promise<void> {
     print(await engine.stageContext(args[1]));
     return;
   }
+  if (command === "contexts") {
+    if (!args[1]) throw new Error("Usage: skill-graph contexts <run-id> [--cwd path]");
+    print({ runId: args[1], stages: await engine.stageContexts(args[1]) });
+    return;
+  }
   if (command === "resume") {
     if (!args[1]) throw new Error("Usage: skill-graph resume <run-id> [--cwd path]");
     print(await engine.resume(args[1]));

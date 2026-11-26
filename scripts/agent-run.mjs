@@ -407,7 +407,9 @@ async function main() {
   console.log(`run: ${runId}\n`);
 
   const history = [];
-  for (let guard = 0; guard < 80; guard += 1) {
+  const frontier = [stage];
+  for (let guard = 0; guard < 80 && frontier.length > 0; guard += 1) {
+    stage = frontier.shift();
     console.log(`== stage ${stage.nodeId} (${stage.skill?.id}) visit ${stage.visitId}`);
     const started = Date.now();
     const outcome = await runStage(model, stage, runDir);
@@ -418,7 +420,7 @@ async function main() {
     history.push({ node: stage.nodeId, artifacts: outcome.artifacts.map((a) => `${stage.nodeId}:${a.name}`) });
 
     const res = cli("submit", runId, stage.nodeId, stage.visitId);
-    if (res.status === "completed") {
+    if (res.status === "completed" && frontier.length === 0) {
       console.log(`\nDONE. run dir: ${runDir}`);
       const state = JSON.parse(fs.readFileSync(path.join(runDir, "state.json"), "utf8"));
       for (const [key, rec] of Object.entries(state.artifacts ?? {})) {
@@ -435,8 +437,9 @@ async function main() {
       }
       return;
     }
-    if (!res.next) throw new Error(`engine returned no next stage: ${JSON.stringify(res).slice(0, 300)}`);
-    stage = res.next;
+    const next = res.nextStages?.length ? res.nextStages : res.next ? [res.next] : [];
+    if (next.length === 0 && res.status !== "completed") throw new Error(`engine returned no next stage: ${JSON.stringify(res).slice(0, 300)}`);
+    frontier.push(...next);
   }
   throw new Error("run did not terminate");
 }

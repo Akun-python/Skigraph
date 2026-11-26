@@ -282,8 +282,10 @@ Edges use explicit conditions and priorities:
   priority: 10
 ```
 
-Ambiguous routes, missing routes, invalid references, and implicit cycles are
-rejected before or during execution.
+Ambiguous routes, missing routes, and invalid references are rejected before or
+during execution. A plain back-edge is accepted only when its target declares
+`max_visits`; the loader then materializes a bounded loop frame instead of
+allowing an unbounded cycle.
 
 ### 5. Loops and quality gates
 
@@ -305,6 +307,84 @@ declare release checks for native LaTeX/PDF compilation, venue-specific formatti
 figures, references, and reproducibility. Missing scientific evidence or human
 approval must remain unresolved, not be closed by repeated rewriting.
 
+### 6. Parallel frontiers and join barriers
+
+Routing is single-token by default. Set `route: all` to fan out over every
+matching edge, and declare `join` on the convergence node:
+
+```yaml
+nodes:
+  - id: split
+    type: agent
+    route: all
+    # ...
+  - id: merge
+    type: agent
+    join: all          # wait for every non-loop predecessor
+    # join: any        # default: wake on the first arrival, then deduplicate
+```
+
+`SubmitResult.nextStages` lists every stage activated by one submit, while
+`activeStages` is the complete frontier. Join state is persisted, so a crash
+cannot silently treat a half-arrived barrier as complete. A loop iteration
+starts a fresh join epoch for nodes inside that cycle.
+
+A conditional branch artifact can remain a *required* input by guarding it:
+
+```yaml
+inputs:
+  cohort:
+    value: "{{artifact:cohort:cohort.csv}}"
+    when: 'completed("cohort")'
+```
+
+The guard is evaluated before the artifact lookup, so an untaken branch is
+skipped rather than turning the merge into a missing-artifact failure.
+`required: false` remains the right choice when the input is genuinely optional
+independent of routing.
+
+### 7. Executor types and subgraphs
+
+```yaml
+nodes:
+  - id: prepare
+    type: cli
+    run:
+      command: [python, scripts/prepare.py]
+      env: { MODE: fast }
+    timeout_ms: 120000
+    outputs:
+      - name: dataset.json
+
+  - id: literature
+    type: subgraph
+    workflow: literature-child
+    inputs:
+      topic: "{{input:topic}}"
+```
+
+`cli` nodes execute automatically until the next agent stage. `subgraph` nodes
+are expanded at load time into prefixed flat nodes, so scheduling, persistence,
+and loop semantics stay identical to hand-written graphs. `timeout_ms` and
+`retry: { max_attempts, backoff_ms }` apply per node.
+
+### 8. Expression helpers
+
+Route expressions keep the deterministic `result.*` / `loop.*` core and add
+read-only helpers:
+
+```text
+completed("review") && visits("review") >= 2
+hasArtifact("review:review.md")
+matches(result.decision, "^(pass|accept)$")
+coalesce(result.reason, "unspecified")
+```
+
+Supported helpers include `len`, `contains`, `startsWith`, `endsWith`,
+`matches`, `coalesce`, `lower`, `upper`, `trim`, `completed`, `visits`,
+`nodeStatus`, `hasArtifact`, `result`, `input`, `loopIterations`, and
+`loopLimit`. They cannot access the host process, filesystem, or environment.
+
 ## What This Provides
 
 - YAML workflow graphs with deterministic routing and bounded execution.
@@ -313,7 +393,8 @@ approval must remain unresolved, not be closed by repeated rewriting.
 - Required and optional artifact contracts with path and size validation.
 - JSON Schema checks for machine-readable artifacts.
 - Atomic state writes, per-run file locks, manifests, and event logs.
-- Checkpoint, pause, resume, retry, and bounded loop execution.
+- Parallel fan-out, join barriers, subgraph expansion, and automatic CLI nodes.
+- Per-node timeout/retry policies, checkpointing, pause, resume, and bounded loops.
 - CLI and MCP stdio adapters.
 - A structured question protocol for missing or ambiguous user input.
 - Scientific workflow bundles for algorithms, medical research, bioinformatics,
@@ -433,6 +514,51 @@ The driver loads every active `SKILL.md`, exposes bounded file and shell tools,
 requires real artifacts, and routes the graph stage by stage. It never accepts
 undeclared artifacts.
 
+<a id="harness-adapters"></a>
+
+## 🧰 Running On Your Harness
+
+SkillGraph is the **control plane**, not the agent runtime. Models, tools,
+permissions, subagents, context windows and sandboxing belong to the harness.
+A workflow only names a harness profile when different stages should run on
+different runtimes:
+
+```yaml
+- id: review
+  type: agent
+  harness: reviewer    # routing label only; no model/tool details here
+  skill: peer-review
+```
+
+The host registers adapters and drives the frontier:
+
+```ts
+import { SkillGraphEngine, SkillGraphHarnessRunner, createProcessHarness } from "@akun-python/skill-graph";
+
+const engine = new SkillGraphEngine({ cwd, sessionId: "run-1" });
+const runner = new SkillGraphHarnessRunner({
+  engine,
+  adapters: {
+    worker: createProcessHarness({ id: "worker", cwd, command: ["my-agent", "run", "--prompt-file", "{promptFile}"] }),
+    reviewer: createProcessHarness({ id: "reviewer", cwd, command: ["my-review-agent", "--stage", "{stageFile}"] }),
+  },
+  defaultAdapter: "worker",
+  concurrency: 4,
+});
+const report = await runner.run("paper", { prompt: "..." });
+```
+
+The runner:
+
+- dispatches `nextStages` to adapters with bounded concurrency;
+- writes `node_result.json` from the adapter's typed outcome;
+- submits through the engine so artifacts, budgets, loops and joins stay authoritative;
+- lets each harness choose its own models, tools and permissions.
+
+For pull-based hosts, skip the runner and expose the engine through MCP
+(`workflow_execute`, `workflow_contexts`, `workflow_submit_stage`). Both modes
+share the same durable run state. See `examples/harness/README.md`.
+
 ## LaTeX and PDF Compilation
 
 Tectonic is the lightweight LaTeX engine used by the paper release path:
@@ -512,8 +638,17 @@ nodes:
     outputs:
       - name: topic_plan
         required: true
+    route: first          # first (default) | all
+    join: any             # any (default) | all
+    timeout_ms: 600000
+    retry: { max_attempts: 2, backoff_ms: 0 }
     terminal: true
 ```
+
+Node `type` is `agent` or `cli`; `subgraph` nodes are accepted in source YAML
+and expanded before validation. Convergence nodes that must wait for every
+branch declare `join: all`. Inputs from branches that may not run must remain
+`required: false`.
 
 A stage result follows one stable shape:
 
@@ -535,6 +670,7 @@ A stage result follows one stable shape:
 skill-graph list
 skill-graph run <workflow-id> <json-input>
 skill-graph context <run-id>
+skill-graph contexts <run-id>
 skill-graph submit <run-id> <node-id> <visit-id> [result-path]
 skill-graph resume <run-id>
 ```
@@ -563,11 +699,32 @@ Build the package and configure an MCP client to run the stdio server:
 
 The MCP server exposes:
 
-- `workflow_list`
-- `workflow_execute`
-- `workflow_submit_stage`
-- `workflow_resume`
-- `question`
+- `workflow_list` — discover workflows
+- `workflow_execute` — start a run and get the first agent stage
+- `workflow_contexts` — fetch every stage in the parallel frontier
+- `workflow_submit_stage` — submit one stage; returns `nextStages` + `activeStages`
+- `workflow_resume` — recover a paused/blocked/failed run
+- `workflow_pause` — stop dispatching new stages safely
+- `workflow_status` — inspect durable state without advancing
+- `workflow_events` — read the run event log
+- `workflow_artifacts` — list verified artifacts with absolute paths
+- `question` — structured user-question protocol
+
+Both stdio and in-memory transports use the same exported
+`createSkillGraphMcpServer()` factory, covered by `src/tests/mcp-server.test.ts`.
+Set `SKILL_GRAPH_SESSION_ID` per client if multiple MCP clients share one
+project so stale-stage checks remain meaningful.
+
+Typical MCP-driven loop:
+
+```text
+workflow_execute
+  -> for each stage in workflow_contexts
+       read skill + inputs, write artifacts + node_result.json
+       workflow_submit_stage
+  -> consume nextStages / activeStages
+  -> repeat until workflow_status reports completed
+```
 
 The host agent remains responsible for reading the active skill bundle, doing
 the work, writing artifacts, and submitting the result. The graph engine never

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { getRunPaths } from "./state-store.js";
 import { asJsonObject, isRecord, sha256Bytes, validateJsonSchema } from "./json.js";
@@ -46,9 +46,37 @@ export function visitPaths(cwd: string, runId: string, nodeId: string, visitId: 
   return { root, result: join(root, "node_result.json"), outputs: join(root, "outputs") };
 }
 
-export function ensureVisitDirectories(cwd: string, runId: string, nodeId: string, visitId: string): { result: string; outputs: string } {
+export interface NodeResultTemplate {
+  nodeId: string;
+  visitId: string;
+  outputNames: string[];
+}
+
+/**
+ * Create the visit directories and, when a template is supplied, seed an
+ * editable `node_result.json` skeleton. Agents then fill in the deliverables
+ * instead of guessing the schema, and a malformed edit is rejected without
+ * burning the visit.
+ */
+export function ensureVisitDirectories(cwd: string, runId: string, nodeId: string, visitId: string, template?: NodeResultTemplate): { result: string; outputs: string } {
   const paths = visitPaths(cwd, runId, nodeId, visitId);
   mkdirSync(paths.outputs, { recursive: true });
+  if (template && !existsSync(paths.result)) {
+    const skeleton = {
+      schema_version: 1,
+      node_id: template.nodeId,
+      visit_id: template.visitId,
+      status: "success",
+      summary: "",
+      artifacts: template.outputNames.map((name) => ({ name, path: name })),
+      issues: [],
+    };
+    try {
+      writeFileSync(paths.result, `${JSON.stringify(skeleton, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+    } catch {
+      // A concurrent write or an existing file wins; the agent still edits one file.
+    }
+  }
   return paths;
 }
 

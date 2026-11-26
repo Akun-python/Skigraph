@@ -570,8 +570,10 @@ nodes:
         required: true
       - name: figure_audit.json
         required: true
-
-
+      - name: reporting_checklist
+        required: false
+      - name: coverage_appendix
+        required: false
 
   - id: release_gate
     type: agent
@@ -694,6 +696,7 @@ edges:
     priority: 20
   - from: method_improvement
     to: protocol
+    priority: 20
     bind:
       method_description: "{{artifact:method_improvement:method_description}}"
       repair_feedback: "{{artifact:experiment_diagnosis:repair_plan}}"
@@ -704,6 +707,7 @@ edges:
   - from: experiment_diagnosis
     to: implement
     when: 'result.decision == "repair_tuning" || result.decision == "repair_execution"'
+    priority: 20
     bind:
       repair_feedback: "{{artifact:experiment_diagnosis:repair_plan}}"
       prior_state: "{{artifact:experiment_diagnosis:experiment_state.json}}"

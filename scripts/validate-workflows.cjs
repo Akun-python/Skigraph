@@ -76,19 +76,22 @@ function walk(plan) {
   const text = promptArg || plan.prompt || "simulated prompt";
   plan._seen = {};
   const stage0 = cli("run", plan.workflow, JSON.stringify({ prompt: text }));
-  let stage = stage0;
+  const runId = stage0.runId;
+  const frontier = [stage0];
   const trace = [];
 
-  for (let guard = 0; guard < 60; guard += 1) {
+  for (let guard = 0; guard < 60 && frontier.length > 0; guard += 1) {
+    const stage = frontier.shift();
     const decision = writeStage(plan, stage);
     const res = cli("submit", stage.runId, stage.nodeId, stage.visitId);
-    trace.push({ node: stage.nodeId, decision: decision ?? null, status: res.status, next: res.next ? res.next.nodeId : null });
-    if (res.status === "completed" || !res.next) break;
-    stage = res.next;
+    const next = res.nextStages?.length ? res.nextStages : res.next ? [res.next] : [];
+    trace.push({ node: stage.nodeId, decision: decision ?? null, status: res.status, next: next.map((item) => item.nodeId) });
+    if (res.status === "completed" && next.length === 0 && frontier.length === 0) break;
+    frontier.push(...next);
   }
 
   const state = JSON.parse(
-    fs.readFileSync(path.join(ROOT, ".skill-workflows", "runs", stage.runId, "state.json"), "utf8"),
+    fs.readFileSync(path.join(ROOT, ".skill-workflows", "runs", runId, "state.json"), "utf8"),
   );
 
   const nodes = state.completedNodes;

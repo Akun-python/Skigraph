@@ -17,6 +17,7 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import yaml from "js-yaml";
+import { inspectLoopPolicy } from "./workflow-loop-policy.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const wfDir = join(root, ".skill-workflows", "workflows");
@@ -127,6 +128,19 @@ for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".yaml")).sort()) {
     }
   }
 
+  // A6: bounded loops must carry feedback into the next visit.
+  for (const issue of inspectLoopPolicy(g)) {
+    if (issue.severity === "error") {
+      issues++;
+      console.log(`�?${f} ${issue.edge ?? issue.stage ?? ""}: [${issue.rule}] ${issue.message}`);
+    } else if (issue.severity === "warning") {
+      warnings++;
+      console.log(`? ${f} ${issue.edge ?? issue.stage ?? ""}: [${issue.rule}] ${issue.message}`);
+    } else if (verbose) {
+      console.log(`   ${f} ${issue.edge ?? issue.stage ?? ""}: [${issue.rule}] ${issue.message}`);
+    }
+  }
+
   for (const n of g.nodes) {
     const skillIds = n.skills?.length ? n.skills : (n.skill ? [n.skill] : []);
     const missingSkills = skillIds.filter((id) => !skills.has(id));
@@ -198,7 +212,7 @@ for (const f of readdirSync(wfDir).filter((n) => n.endsWith(".yaml")).sort()) {
 
 // A5 引擎注入
 const engineSrc = readFileSync(join(root, "src", "core", "engine.ts"), "utf8");
-const hasInjection = engineSrc.includes("function stageTask(node: SkillGraphNode, skills: ResolvedSkillPin[])") && (engineSrc.includes("Read ${skill.filePath} before doing this stage") || engineSrc.includes("Read all active SKILL.md files before doing this stage"));
+const hasInjection = /function stageTask\(node: SkillGraphNode, skills: ResolvedSkillPin\[\][^)]*\)/.test(engineSrc) && (engineSrc.includes("Read ${skill.filePath} before doing this stage") || engineSrc.includes("Read all active SKILL.md files before doing this stage"));
 if (hasInjection) console.log("\n✓ A5: engine.stageTask 将 SKILL.md 绝对路径注入每个阶段 task 前缀");
 else {
   issues++;

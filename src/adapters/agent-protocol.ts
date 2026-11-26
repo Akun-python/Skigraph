@@ -16,7 +16,7 @@ export function buildAgentStagePrompt(context: StageContext): string {
   return [
     `Skill Graph ${context.workflowId} is waiting for node ${context.nodeId}.`,
     `Task: ${context.task}`,
-    `Skill: ${context.skill.filePath}`,
+    `Skill: ${context.skill?.filePath ?? "(none; automatic node)"}`,
     `Inputs: ${JSON.stringify(context.inputs)}`,
     `Required outputs: ${JSON.stringify(context.requiredOutputs)}`,
     `Result path: ${context.resultPath}`,

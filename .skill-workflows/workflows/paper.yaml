@@ -295,6 +295,11 @@ nodes:
         required: true
 
   # ── 12. 发布质量门：失败则回到 draft 修订 ────────────────────────────────
+      - name: reporting_checklist
+        required: false
+      - name: coverage_appendix
+        required: false
+
   - id: release_gate
     type: agent
     skills: [scientific-critical-thinking, paper-figure-contract]
