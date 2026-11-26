@@ -44,7 +44,77 @@
 
 ## ✨ Why SkillGraph?
 
-**Turn a long agent conversation into an inspectable workflow — with explicit inputs, real files, and bounded feedback.**
+### The story: a folder full of skills is not a workflow
+
+A team starts with twenty `SKILL.md` packages. The agent looks magical: it can
+search literature, design experiments, run statistics, draw figures and draft a
+paper. Six months later the repository has three hundred skills, contributed by
+different teams, in different styles, with overlapping names.
+
+The magic turns into skill roulette.
+
+The agent is asked to "write a rigorous paper". It sees hundreds of plausible
+instructions at once and has to guess which ones apply, in what order, with which
+inputs, and whether the previous step actually produced what the next one needs.
+Symptoms appear one by one:
+
+- **Selection by vibes.** The right skill exists, but the agent picks a similar
+  one, or loads ten that contradict each other.
+- **Context bloat.** Every skill competes for the context window, leaving less
+  room for the actual data and reasoning.
+- **Broken hand-offs.** Stage B assumes a file that stage A never wrote; nobody
+  notices until the final output is wrong.
+- **No provenance.** It is impossible to say which skill version produced which
+  claim, figure or dataset.
+- **No recovery.** One failed step restarts a forty-minute conversation instead
+  of resuming one visit.
+- **Fake teamwork.** "Multiple agents" means chat roles. There is no join
+  barrier, no shared artifact contract and no deterministic hand-off.
+- **Harness lock-in.** The workflow lives inside one vendor's runtime and cannot
+  move to another agent harness.
+
+At that point the bottleneck is no longer **skill quality**. It is
+**orchestration**: which skills run, in what order, with which artifacts, under
+which budget, and who is allowed to say "done".
+
+### The shift: from skill search to graph execution
+
+SkillGraph turns the library into an executable graph. A workflow declares
+stages, not a giant prompt. Each stage activates only the skills it needs,
+receives resolved artifact paths, and must satisfy an output contract before the
+graph advances.
+
+```text
+300 available skills
+        │
+        ▼
+  ┌───────────────┐   activate 1–3 skills   ┌────────────────┐
+  │ Graph router  │ ──────────────────────▶ │ Focused stage  │
+  │ edge + budget │                         │ skill + inputs │
+  └───────────────┘                         └───────┬────────┘
+                                                    │ artifacts + result
+                                                    ▼
+                                          contract check → next stage
+```
+
+> In a large skill library, SkillGraph is the difference between
+> **“a model with 300 tools”** and **“a workflow that knows which 3 tools matter
+> right now — and can prove what they produced.”**
+
+### Why it matters as the skill library grows
+
+| Challenge at scale | Without a graph | With SkillGraph |
+|---|---|---|
+| **Skill selection** | The model guesses from hundreds of descriptions | Edges and contracts choose the stage's active skills |
+| **Context budget** | All skills compete for one window | Only the current stage's `SKILL.md` files are loaded |
+| **Correct hand-offs** | Missing artifacts surface at the end | Required inputs and outputs are checked at every visit |
+| **Parallel specialists** | "Roles" in one conversation | Real fan-out, persisted frontier and `join: all` barriers |
+| **Failure recovery** | Restart the conversation | Resume the exact visit, artifact and loop frame |
+| **Governance** | No one knows which skill version ran | Skill pins, SHA-256 artifact hashes, schemas and event logs |
+| **Reuse** | Copy prompts between projects | Compose workflows, subgraphs and multi-skill stages |
+| **Harness freedom** | Tied to one agent runtime | Same graph runs via CLI, MCP or a harness adapter |
+
+### What you get
 
 | 🧩 Compose | 🔒 Validate | 🔄 Recover |
 |:---|:---|:---|
